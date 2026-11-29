@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>H2 Motion — LED control</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e4e2dd;
+    --accent: #2f6fde; --ok: #1f9d55; --warn: #c27c0e; --bad: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151517; --panel: #1f1f22; --ink: #ececee; --muted: #9a9aa2; --line: #2e2e33; --accent: #6a9cff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 640px) {
+    .grid { grid-template-columns: 1fr; }
+    main { padding: 20px 14px 40px; }
+    .swatches button { width: 38px; height: 38px; }
+    input[type=range] { height: 28px; }
+  }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 14px; font-weight: 600; }
+  .preview { height: 72px; border-radius: 10px; border: 1px solid var(--line); margin-bottom: 14px; transition: background .15s; }
+  .row { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+  .row label { width: 84px; color: var(--muted); font-size: 13px; }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  input[type=color] { width: 52px; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: none; padding: 2px; cursor: pointer; }
+  .val { width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+  .swatches { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .swatches button { width: 30px; height: 30px; padding: 0; border-radius: 50%; }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 9px 14px; }
+  dt { color: var(--muted); font-size: 13px; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .ok .dot { background: var(--ok); } .warn .dot { background: var(--warn); } .bad .dot { background: var(--bad); }
+  .motion-big { font-size: 28px; font-weight: 700; margin: 4px 0 14px; letter-spacing: -0.01em; }
+  .motion-big.on { color: var(--bad); }
+  .note { color: var(--muted); font-size: 13px; margin-top: 18px; }
+  #log { color: var(--bad); font-size: 13px; min-height: 1em; margin: -8px 0 16px; }
+  .disabled { opacity: .5; pointer-events: none; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>H2 Motion</h1>
+      <div class="sub" id="conn">Not connected</div>
+    </div>
+    <button class="primary" id="connectBtn">Connect</button>
+  </header>
+  <div id="log"></div>
+
+  <div class="grid" id="panels">
+    <section id="ledPanel" class="disabled">
+      <h2>Motion light</h2>
+      <div class="sub" style="margin:-8px 0 12px">The ring lights in this colour only while motion is detected. Changes preview for 3 seconds.</div>
+      <div class="preview" id="preview"></div>
+      <div class="row"><label for="color">Colour</label><input type="color" id="color" value="#ff7828"></div>
+      <div class="row"><label for="bright">Brightness</label><input type="range" id="bright" min="0" max="255" value="128"><span class="val" id="brightVal">50%</span></div>
+      <div class="swatches" id="swatches"></div>
+      <label class="row" style="margin-top:18px;cursor:pointer">
+        <input type="checkbox" id="dark" style="width:18px;height:18px;accent-color:var(--accent)">
+        <span><strong>Only when dark</strong><br><span style="color:var(--muted);font-size:13px">Uses the sensor's built-in light reading. Decided when motion starts.</span></span>
+      </label>
+    </section>
+
+    <section id="statusPanel" class="disabled">
+      <h2>Sensor</h2>
+      <div class="motion-big" id="motion">—</div>
+      <dl>
+        <dt>Paired</dt><dd id="paired">—</dd>
+        <dt>Locked to</dt><dd id="ieee" style="font-family:ui-monospace,Consolas,monospace;font-size:13px">—</dd>
+        <dt>Last heard</dt><dd id="heard">—</dd>
+        <dt>Light</dt><dd id="light">—</dd>
+        <dt>Ring</dt><dd id="ring">—</dd>
+        <dt>Reports</dt><dd id="reports">—</dd>
+        <dt>Pairing</dt><dd id="pairing">—</dd>
+        <dt>Board uptime</dt><dd id="uptime">—</dd>
+      </dl>
+      <p class="note" style="margin-top:14px">To pair: hold BOOT on the board for 3 s (LED turns blue), release, then put the sensor in pairing mode. Hold BOOT 10 s (LED yellow) and release to forget the sensor.</p>
+    </section>
+  </div>
+
+  <p class="note">Works in Chrome or Edge on Windows, macOS, Android and ChromeOS. Keep within Bluetooth range of the board (about 10 m).</p>
+</main>
+
+<script>
+const SVC    = '6e3f0001-8b7a-4c1e-9d2a-3f5b2c7a1e00';
+const COLOR  = '6e3f0002-8b7a-4c1e-9d2a-3f5b2c7a1e00';
+const BRIGHT = '6e3f0003-8b7a-4c1e-9d2a-3f5b2c7a1e00';
+const STATUS = '6e3f0004-8b7a-4c1e-9d2a-3f5b2c7a1e00';
+const SENSOR = '6e3f0006-8b7a-4c1e-9d2a-3f5b2c7a1e00';
+const DARK   = '6e3f0007-8b7a-4c1e-9d2a-3f5b2c7a1e00';
+let lastSensorKey = null;
+
+async function refreshIeee() {
+  if (!chr.sensor) return;
+  const v = await chr.sensor.readValue();
+  const bytes = [...new Uint8Array(v.buffer)].reverse();
+  $('ieee').textContent = bytes.every(b => b === 0) ? '—' : bytes.map(b => b.toString(16).padStart(2, '0')).join(':');
+}
+
+const $ = id => document.getElementById(id);
+let device, chr = {}, writing = Promise.resolve(), pending = {};
+
+const SWATCHES = ['#ffffff', '#ffb46b', '#ff7828', '#ff2020', '#ff3fa4', '#8a4bff', '#2f6fde', '#18c4d8', '#2bd35a', '#f5d90a'];
+for (const c of SWATCHES) {
+  const b = document.createElement('button');
+  b.style.background = c; b.title = c; b.setAttribute('aria-label', 'Set colour ' + c);
+  b.onclick = () => { $('color').value = c; onColor(); };
+  $('swatches').appendChild(b);
+}
+
+function hexToRgb(h) { return [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16)); }
+function rgbToHex(r, g, b) { return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join(''); }
+
+function updatePreview() {
+  const [r, g, b] = hexToRgb($('color').value), k = $('bright').value / 255;
+  $('preview').style.background = `rgb(${r * k | 0}, ${g * k | 0}, ${b * k | 0})`;
+  $('brightVal').textContent = Math.round(k * 100) + '%';
+}
+
+// Coalesce rapid slider/picker changes: only the latest value per characteristic is written.
+function queueWrite(name, bytes) {
+  const first = !(name in pending);
+  pending[name] = bytes;
+  if (!first) return;
+  writing = writing.then(async () => {
+    const v = pending[name]; delete pending[name];
+    if (chr[name]) await chr[name].writeValueWithResponse(new Uint8Array(v));
+  }).catch(e => showError(e));
+}
+
+function onColor() { updatePreview(); queueWrite('color', hexToRgb($('color').value)); }
+function onBright() { updatePreview(); queueWrite('bright', [+$('bright').value]); }
+$('color').addEventListener('input', onColor);
+$('bright').addEventListener('input', onBright);
+$('dark').addEventListener('change', () => queueWrite('dark', [$('dark').checked ? 1 : 0]));
+
+function showError(e) { $('log').textContent = e && e.message ? e.message : String(e || ''); }
+
+function fmtAgo(s) {
+  if (s === 0xFFFFFFFF) return 'not since board restart';
+  if (s < 60) return s + ' s ago';
+  if (s < 3600) return Math.floor(s / 60) + ' min ago';
+  return Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min ago';
+}
+function fmtUp(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + 'd ' : '') + (h || d ? h + 'h ' : '') + m + 'm ' + (s % 60) + 's';
+}
+function pill(cls, text) { return `<span class="pill ${cls}"><span class="dot"></span>${text}</span>`; }
+
+function onStatus(dv) {
+  const flags = dv.getUint8(0), addr = dv.getUint16(1, true), since = dv.getUint32(3, true);
+  const pairLeft = dv.getUint16(7, true), up = dv.getUint32(9, true), reports = dv.getUint16(13, true), light = dv.getUint8(15);
+  const paired = flags & 1, motion = flags & 2, heard = flags & 8, darkOnly = flags & 16, skipped = flags & 32;
+  $('ring').innerHTML = !motion ? (darkOnly ? 'Off — lights on motion when dark' : 'Off — lights on motion')
+    : skipped ? pill('warn', 'Off — room is bright') : pill('ok', 'On');
+  const key = paired + ':' + addr;
+  if (key !== lastSensorKey) { lastSensorKey = key; refreshIeee().catch(showError); }
+
+  $('motion').textContent = !paired ? 'No sensor' : motion ? 'Motion detected' : 'No motion';
+  $('motion').className = 'motion-big' + (motion ? ' on' : '');
+  $('paired').innerHTML = paired ? pill('ok', 'Yes') + ` <span style="color:var(--muted)">0x${addr.toString(16).padStart(4, '0')}</span>` : pill('bad', 'No sensor yet');
+  $('heard').innerHTML = !paired ? '—' : heard ? pill(since < 3900 ? 'ok' : 'warn', fmtAgo(since)) : pill('warn', fmtAgo(since));
+  $('light').textContent = light === 0 ? 'Dim' : light === 1 ? 'Bright' : light === 0xFF ? 'Unknown' : 'Raw ' + light;
+  $('reports').textContent = reports + ' since restart';
+  $('pairing').innerHTML = pairLeft ? pill('warn', `Open — ${pairLeft} s left`) : 'Closed';
+  $('uptime').textContent = fmtUp(up);
+}
+
+function setConnected(on, name) {
+  $('conn').textContent = on ? 'Connected to ' + name : 'Not connected';
+  $('connectBtn').textContent = on ? 'Disconnect' : 'Connect';
+  $('ledPanel').classList.toggle('disabled', !on);
+  $('statusPanel').classList.toggle('disabled', !on);
+}
+
+async function connect() {
+  showError('');
+  if (!navigator.bluetooth) { showError('This browser has no Web Bluetooth. Use Chrome or Edge, and open the page from a file or localhost.'); return; }
+  device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }, { namePrefix: 'H2-Motion' }], optionalServices: [SVC] });
+  device.addEventListener('gattserverdisconnected', onDisconnected);
+  await attach();
+}
+
+async function attach() {
+  $('conn').textContent = 'Connecting…';
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(SVC);
+  chr.color = await svc.getCharacteristic(COLOR);
+  chr.bright = await svc.getCharacteristic(BRIGHT);
+  chr.status = await svc.getCharacteristic(STATUS);
+  chr.sensor = await svc.getCharacteristic(SENSOR);
+  chr.dark = await svc.getCharacteristic(DARK);
+  $('dark').checked = (await chr.dark.readValue()).getUint8(0) === 1;
+  lastSensorKey = null;
+
+  const c = await chr.color.readValue(), b = await chr.bright.readValue();
+  $('color').value = rgbToHex(c.getUint8(0), c.getUint8(1), c.getUint8(2));
+  $('bright').value = b.getUint8(0);
+  updatePreview();
+
+  onStatus(await chr.status.readValue());
+  chr.status.addEventListener('characteristicvaluechanged', e => onStatus(e.target.value));
+  await chr.status.startNotifications();
+  setConnected(true, device.name || 'board');
+}
+
+async function onDisconnected() {
+  chr = {};
+  setConnected(false);
+  if (!device || device._userClosed) return;
+  // Try to reconnect a few times (board reset, brief range loss).
+  for (let i = 0; i < 5 && device && !device.gatt.connected; i++) {
+    $('conn').textContent = `Connection lost — reconnecting (${i + 1}/5)…`;
+    try { await attach(); return; } catch (e) { await new Promise(r => setTimeout(r, 2000)); }
+  }
+  $('conn').textContent = 'Connection lost';
+}
+
+$('connectBtn').onclick = async () => {
+  try {
+    if (device && device.gatt.connected) { device._userClosed = true; device.gatt.disconnect(); device = null; return; }
+    await connect();
+  } catch (e) { if (e.name !== 'NotFoundError') showError(e); setConnected(false); }
+};
+
+updatePreview();
+</script>
+</body>
+</html>

@@ -46,6 +46,14 @@
   .ok .dot { background: var(--ok); } .warn .dot { background: var(--warn); } .bad .dot { background: var(--bad); }
   .motion-big { font-size: 28px; font-weight: 700; margin: 4px 0 14px; letter-spacing: -0.01em; }
   .motion-big.on { color: var(--bad); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 2px 0 16px; }
+  .tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .tile .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .tile .v { font-size: 22px; font-weight: 700; margin-top: 2px; letter-spacing: -0.01em; }
+  .tile .s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .tile.on .v { color: var(--bad); }
+  .tile.dark { background: #1b2340; border-color: #2b3766; } .tile.dark .v, .tile.dark .k, .tile.dark .s { color: #dfe6ff; }
+  .tile.bright { background: #fff5d6; border-color: #f0dc9a; } .tile.bright .v, .tile.bright .k, .tile.bright .s { color: #5a4300; }
   .note { color: var(--muted); font-size: 13px; margin-top: 18px; }
   #log { color: var(--bad); font-size: 13px; min-height: 1em; margin: -8px 0 16px; }
   .disabled { opacity: .5; pointer-events: none; }
@@ -78,12 +86,14 @@
 
     <section id="statusPanel" class="disabled">
       <h2>Sensor</h2>
-      <div class="motion-big" id="motion">—</div>
+      <div class="tiles">
+        <div class="tile" id="motionTile"><div class="k">Motion</div><div class="v" id="motion">—</div><div class="s" id="motionSub">&nbsp;</div></div>
+        <div class="tile" id="lightTile"><div class="k">Light</div><div class="v" id="light">—</div><div class="s" id="lightAge">&nbsp;</div></div>
+      </div>
       <dl>
         <dt>Paired</dt><dd id="paired">—</dd>
         <dt>Locked to</dt><dd id="ieee" style="font-family:ui-monospace,Consolas,monospace;font-size:13px">—</dd>
         <dt>Last heard</dt><dd id="heard">—</dd>
-        <dt>Light</dt><dd id="light">—</dd>
         <dt>Ring</dt><dd id="ring">—</dd>
         <dt>Reports</dt><dd id="reports">—</dd>
         <dt>Pairing</dt><dd id="pairing">—</dd>
@@ -175,17 +185,21 @@ function pill(cls, text) { return `<span class="pill ${cls}"><span class="dot"><
 function onStatus(dv) {
   const flags = dv.getUint8(0), addr = dv.getUint16(1, true), since = dv.getUint32(3, true);
   const pairLeft = dv.getUint16(7, true), up = dv.getUint32(9, true), reports = dv.getUint16(13, true), light = dv.getUint8(15);
+  const lightAge = dv.byteLength >= 18 ? dv.getUint16(16, true) : 0xFFFF;
   const paired = flags & 1, motion = flags & 2, heard = flags & 8, darkOnly = flags & 16, skipped = flags & 32;
   $('ring').innerHTML = !motion ? (darkOnly ? 'Off — lights on motion when dark' : 'Off — lights on motion')
     : skipped ? pill('warn', 'Off — room is bright') : pill('ok', 'On');
   const key = paired + ':' + addr;
   if (key !== lastSensorKey) { lastSensorKey = key; refreshIeee().catch(showError); }
 
-  $('motion').textContent = !paired ? 'No sensor' : motion ? 'Motion detected' : 'No motion';
-  $('motion').className = 'motion-big' + (motion ? ' on' : '');
+  $('motion').textContent = !paired ? 'No sensor' : motion ? 'Detected' : 'None';
+  $('motionTile').className = 'tile' + (motion ? ' on' : '');
+  $('motionSub').innerHTML = paired && heard ? 'last report ' + fmtAgo(since) : '&nbsp;';
   $('paired').innerHTML = paired ? pill('ok', 'Yes') + ` <span style="color:var(--muted)">0x${addr.toString(16).padStart(4, '0')}</span>` : pill('bad', 'No sensor yet');
   $('heard').innerHTML = !paired ? '—' : heard ? pill(since < 3900 ? 'ok' : 'warn', fmtAgo(since)) : pill('warn', fmtAgo(since));
-  $('light').textContent = light === 0 ? 'Dim' : light === 1 ? 'Bright' : light === 0xFF ? 'Unknown' : 'Raw ' + light;
+  $('light').textContent = light === 0 ? '☾ Dark' : light === 1 ? '☀ Bright' : light === 0xFF ? 'Unknown' : 'Raw ' + light;
+  $('lightTile').className = 'tile' + (light === 0 ? ' dark' : light === 1 ? ' bright' : '');
+  $('lightAge').textContent = lightAge === 0xFFFF ? 'updates on next motion' : 'measured ' + fmtAgo(lightAge);
   $('reports').textContent = reports + ' since restart';
   $('pairing').innerHTML = pairLeft ? pill('warn', `Open — ${pairLeft} s left`) : 'Closed';
   $('uptime').textContent = fmtUp(up);

@@ -107,7 +107,7 @@ let lastSensorKey = null;
 
 async function refreshIeee() {
   if (!chr.sensor) return;
-  const v = await chr.sensor.readValue();
+  const v = await gatt(() => chr.sensor.readValue());
   const bytes = [...new Uint8Array(v.buffer)].reverse();
   $('ieee').textContent = bytes.every(b => b === 0) ? '—' : bytes.map(b => b.toString(16).padStart(2, '0')).join(':');
 }
@@ -133,11 +133,20 @@ function updatePreview() {
 }
 
 // Coalesce rapid slider/picker changes: only the latest value per characteristic is written.
+// Android Chrome rejects overlapping GATT operations ("GATT operation failed for unknown
+// reason"), so every read/write/notify-start goes through this one-at-a-time queue.
+function gatt(fn) {
+  const p = writing.then(fn);
+  writing = p.catch(() => {});
+  return p;
+}
+
+// Coalesce rapid slider/picker changes: only the latest value per characteristic is written.
 function queueWrite(name, bytes) {
   const first = !(name in pending);
   pending[name] = bytes;
   if (!first) return;
-  writing = writing.then(async () => {
+  gatt(async () => {
     const v = pending[name]; delete pending[name];
     if (chr[name]) await chr[name].writeValueWithResponse(new Uint8Array(v));
   }).catch(e => showError(e));
@@ -206,17 +215,18 @@ async function attach() {
   chr.status = await svc.getCharacteristic(STATUS);
   chr.sensor = await svc.getCharacteristic(SENSOR);
   chr.dark = await svc.getCharacteristic(DARK);
-  $('dark').checked = (await chr.dark.readValue()).getUint8(0) === 1;
   lastSensorKey = null;
 
-  const c = await chr.color.readValue(), b = await chr.bright.readValue();
+  $('dark').checked = (await gatt(() => chr.dark.readValue())).getUint8(0) === 1;
+  const c = await gatt(() => chr.color.readValue());
+  const b = await gatt(() => chr.bright.readValue());
   $('color').value = rgbToHex(c.getUint8(0), c.getUint8(1), c.getUint8(2));
   $('bright').value = b.getUint8(0);
   updatePreview();
 
-  onStatus(await chr.status.readValue());
+  onStatus(await gatt(() => chr.status.readValue()));  // may queue the sensor-ID read
   chr.status.addEventListener('characteristicvaluechanged', e => onStatus(e.target.value));
-  await chr.status.startNotifications();
+  await gatt(() => chr.status.startNotifications());
   setConnected(true, device.name || 'board');
 }
 
@@ -236,7 +246,13 @@ $('connectBtn').onclick = async () => {
   try {
     if (device && device.gatt.connected) { device._userClosed = true; device.gatt.disconnect(); device = null; return; }
     await connect();
-  } catch (e) { if (e.name !== 'NotFoundError') showError(e); setConnected(false); }
+  } catch (e) {
+    if (e.name !== 'NotFoundError') showError(e);
+    // A setup that failed half-way leaves the link open: close it so the next tap starts fresh.
+    if (device) { device._userClosed = true; try { device.gatt.disconnect(); } catch (_) {} device = null; }
+    chr = {};
+    setConnected(false);
+  }
 };
 
 updatePreview();

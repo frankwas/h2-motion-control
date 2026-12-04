@@ -101,6 +101,16 @@
       </dl>
       <p class="note" style="margin-top:14px">To pair: hold BOOT on the board for 3 s (LED turns blue), release, then put the sensor in pairing mode. Hold BOOT 10 s (LED yellow) and release to forget the sensor.</p>
     </section>
+
+    <section id="timingPanel" class="disabled" style="grid-column: 1 / -1">
+      <h2>Timing &amp; test</h2>
+      <div class="row"><label for="timeout">Sensor timeout</label><input type="range" id="timeout" min="5" max="60" step="5" value="30"><span class="val" id="timeoutVal">30 s</span></div>
+      <div class="sub" style="margin:-4px 0 12px">How long after motion stops the sensor reports "clear" and the ring fades out. Sent to the sensor the next time it wakes.</div>
+      <div class="row"><label for="safety">Safety off</label><input type="range" id="safety" min="1" max="60" step="1" value="5"><span class="val" id="safetyVal">5 min</span></div>
+      <div class="sub" style="margin:-4px 0 14px">If the sensor never reports "clear" (lost connection), the board switches the ring off anyway this long after the last motion.</div>
+      <button id="testBtn">Test light (5 s)</button>
+      <span class="sub" style="margin-left:8px">Lights the ring in your colour, ignoring motion and "only when dark".</span>
+    </section>
   </div>
 
   <p class="note">Works in Chrome or Edge on Windows, macOS, Android and ChromeOS. Keep within Bluetooth range of the board (about 10 m).</p>
@@ -113,6 +123,9 @@ const BRIGHT = '6e3f0003-8b7a-4c1e-9d2a-3f5b2c7a1e00';
 const STATUS = '6e3f0004-8b7a-4c1e-9d2a-3f5b2c7a1e00';
 const SENSOR = '6e3f0006-8b7a-4c1e-9d2a-3f5b2c7a1e00';
 const DARK   = '6e3f0007-8b7a-4c1e-9d2a-3f5b2c7a1e00';
+const TIMEOUT = '6e3f0008-8b7a-4c1e-9d2a-3f5b2c7a1e00';
+const SAFETY  = '6e3f0009-8b7a-4c1e-9d2a-3f5b2c7a1e00';
+const CMD     = '6e3f000a-8b7a-4c1e-9d2a-3f5b2c7a1e00';
 let lastSensorKey = null;
 
 async function refreshIeee() {
@@ -167,6 +180,13 @@ function onBright() { updatePreview(); queueWrite('bright', [+$('bright').value]
 $('color').addEventListener('input', onColor);
 $('bright').addEventListener('input', onBright);
 $('dark').addEventListener('change', () => queueWrite('dark', [$('dark').checked ? 1 : 0]));
+function showTiming() {
+  $('timeoutVal').textContent = $('timeout').value + ' s';
+  $('safetyVal').textContent = $('safety').value + ' min';
+}
+$('timeout').addEventListener('input', () => { showTiming(); queueWrite('timeout', [+$('timeout').value]); });
+$('safety').addEventListener('input', () => { showTiming(); const s = $('safety').value * 60; queueWrite('safety', [s & 255, s >> 8]); });
+$('testBtn').onclick = () => { if (chr.cmd) gatt(() => chr.cmd.writeValueWithResponse(new Uint8Array([1]))).catch(showError); };
 
 function showError(e) { $('log').textContent = e && e.message ? e.message : String(e || ''); }
 
@@ -210,6 +230,7 @@ function setConnected(on, name) {
   $('connectBtn').textContent = on ? 'Disconnect' : 'Connect';
   $('ledPanel').classList.toggle('disabled', !on);
   $('statusPanel').classList.toggle('disabled', !on);
+  $('timingPanel').classList.toggle('disabled', !on);
 }
 
 async function connect() {
@@ -229,9 +250,17 @@ async function attach() {
   chr.status = await svc.getCharacteristic(STATUS);
   chr.sensor = await svc.getCharacteristic(SENSOR);
   chr.dark = await svc.getCharacteristic(DARK);
+  // Older firmware lacks these; the page still works without them.
+  try { chr.timeout = await svc.getCharacteristic(TIMEOUT); chr.safety = await svc.getCharacteristic(SAFETY); chr.cmd = await svc.getCharacteristic(CMD); }
+  catch (_) { chr.timeout = chr.safety = chr.cmd = null; }
   lastSensorKey = null;
 
   $('dark').checked = (await gatt(() => chr.dark.readValue())).getUint8(0) === 1;
+  if (chr.timeout) {
+    $('timeout').value = (await gatt(() => chr.timeout.readValue())).getUint8(0);
+    $('safety').value = Math.max(1, Math.round((await gatt(() => chr.safety.readValue())).getUint16(0, true) / 60));
+    showTiming();
+  }
   const c = await gatt(() => chr.color.readValue());
   const b = await gatt(() => chr.bright.readValue());
   $('color').value = rgbToHex(c.getUint8(0), c.getUint8(1), c.getUint8(2));

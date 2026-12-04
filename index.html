@@ -206,7 +206,7 @@ function onStatus(dv) {
   const flags = dv.getUint8(0), addr = dv.getUint16(1, true), since = dv.getUint32(3, true);
   const pairLeft = dv.getUint16(7, true), up = dv.getUint32(9, true), reports = dv.getUint16(13, true), light = dv.getUint8(15);
   const lightAge = dv.byteLength >= 18 ? dv.getUint16(16, true) : 0xFFFF;
-  const paired = flags & 1, motion = flags & 2, heard = flags & 8, darkOnly = flags & 16, skipped = flags & 32;
+  const paired = flags & 1, motion = flags & 2, heard = flags & 8, darkOnly = flags & 16, skipped = flags & 32, rejoin = flags & 64;
   $('ring').innerHTML = !motion ? (darkOnly ? 'Off — lights on motion when dark' : 'Off — lights on motion')
     : skipped ? pill('warn', 'Off — room is bright') : pill('ok', 'On');
   const key = paired + ':' + addr;
@@ -221,7 +221,8 @@ function onStatus(dv) {
   $('lightTile').className = 'tile' + (light === 0 ? ' dark' : light === 1 ? ' bright' : '');
   $('lightAge').textContent = lightAge === 0xFFFF ? 'updates on next motion' : 'measured ' + fmtAgo(lightAge);
   $('reports').textContent = reports + ' since restart';
-  $('pairing').innerHTML = pairLeft ? pill('warn', `Open — ${pairLeft} s left`) : 'Closed';
+  $('pairing').innerHTML = pairLeft ? pill('warn', `Open — ${pairLeft} s left`)
+    : rejoin ? pill('warn', 'Waiting for sensor to reconnect') : 'Closed';
   $('uptime').textContent = fmtUp(up);
 }
 
